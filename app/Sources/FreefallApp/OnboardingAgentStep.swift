@@ -30,6 +30,13 @@ struct OnboardingKeyForm {
         return false
     }
 
+    var canSaveUnchecked: Bool {
+        switch phase {
+        case .done(.unreachable), .done(.refused), .saveFailed: return draft.canSave
+        default: return false
+        }
+    }
+
     mutating func beginReplacement() {
         draft.beginReplacement()
         phase = .idle
@@ -50,7 +57,8 @@ struct OnboardingKeyForm {
     }
 
     mutating func saveUnchecked(using persist: (String) -> Bool) -> Bool {
-        save(.notVerified, using: persist)
+        guard canSaveUnchecked else { return false }
+        return save(.notVerified, using: persist)
     }
 
     private mutating func save(_ verdict: KeyCheck.Verdict, using persist: (String) -> Bool) -> Bool {
@@ -277,26 +285,25 @@ extension OnboardingView {
                         .obControl("Check and save key", hint: "Asks \(chosen.name) whether the key works (a free request, no screenshot), then saves it to the login Keychain")
                 }
             }
-            if case .done(let verdict) = keyForm.phase {
-                HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                if case .done(let verdict) = keyForm.phase {
                     Label(verdict.message, systemImage: verdict.saves ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .font(.callout).foregroundStyle(verdict.saves ? OB.ok : OB.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .obLabel(verdict.message)
-                    if (verdict == .unreachable || verdict == .refused) && keyForm.draft.canSave {
-                        Button("Save without checking") {
-                            if keyForm.saveUnchecked(using: { KeychainStore.save($0, account: account) }) {
-                                state.keySaved(account: account)
-                            }
-                        }
-                        .buttonStyle(OBTextButton(accent: true))
-                            .obControl("Save without checking", hint: "Saves the key to the login Keychain without asking \(chosen.name)")
-                    }
+                } else if keyForm.phase == .saveFailed {
+                    Label("Could not save to Keychain. Try again.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(OB.ink)
                 }
-            }
-            if keyForm.phase == .saveFailed {
-                Label("Could not save to Keychain. Try again.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(OB.ink)
+                if keyForm.canSaveUnchecked {
+                    Button("Save without checking") {
+                        if keyForm.saveUnchecked(using: { KeychainStore.save($0, account: account) }) {
+                            state.keySaved(account: account)
+                        }
+                    }
+                    .buttonStyle(OBTextButton(accent: true))
+                    .obControl("Save without checking", hint: "Saves the key to the login Keychain without asking \(chosen.name)")
+                }
             }
             Text("Get one at \(chosen.keyHint). Kept as \(account) in your login Keychain.")
                 .font(.callout).foregroundStyle(OB.ink2)

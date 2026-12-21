@@ -56,4 +56,30 @@ import Testing
         #expect(retried && form.phase == .done(.limited))
         #expect(!form.draft.saveFailed)
     }
+
+    @Test(arguments: [401, 503])
+    func retryUncheckedWriteDoesNotCheckAgain(status: Int) async throws {
+        var form = OnboardingKeyForm()
+        form.beginReplacement()
+        form.value = "replacement"
+        var requests = 0
+        let request = form.beginCheck()
+        let id = try #require(request)
+        let verdict = await KeyCheck.check(provider: "OpenAI", key: form.value) { _ in
+            requests += 1
+            return status
+        }
+        let saved = form.finish(id, verdict: verdict) { _ in Issue.record("Unexpected write"); return true }
+        #expect(!saved && form.canSaveUnchecked)
+
+        var writes: [String] = []
+        let failed = form.saveUnchecked { writes.append($0); return false }
+        #expect(!failed && form.phase == .saveFailed)
+        #expect(form.draft.replacing && form.canSaveUnchecked)
+        let retried = form.saveUnchecked { writes.append($0); return true }
+        #expect(retried && form.phase == .done(.notVerified))
+        #expect(!form.canSaveUnchecked && form.value.isEmpty)
+        #expect(writes == ["replacement", "replacement"])
+        #expect(requests == 1)
+    }
 }
